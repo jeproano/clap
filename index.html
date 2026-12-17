@@ -71,6 +71,7 @@ footer{padding:18px;text-align:center;color:var(--dim);font-size:14px}
 .over{position:absolute;inset:0;display:grid;place-items:center;overflow:auto;text-align:center;padding:30px;background:#141015ee}
 .over h2{font-size:clamp(40px,6vw,84px)}
 .over p{font-size:clamp(20px,2.4vw,30px);margin:12px 0 0}
+.screen.free{aspect-ratio:auto;background:none;max-width:100%;overflow:visible}.screen.free #yt,.screen.free iframe{height:0!important;width:0!important}.screen.free .over{position:static;background:none;padding:10px 0}
 .banner{position:absolute;left:0;right:0;bottom:0;padding:18px 26px;display:flex;justify-content:space-between;align-items:center;gap:18px;background:linear-gradient(transparent,#000d 40%)}
 .banner .t{font-size:clamp(20px,2.2vw,30px);font-weight:700}
 .banner .o{color:var(--yel);font-weight:500}
@@ -2796,6 +2797,7 @@ function startTv(){
     const over=$('#tOver'),ban=$('#tBanner'),ver=$('#tVerdict');
     const url=location.origin+location.pathname+location.search+'#'+code;
     ban.classList.add('hide');ver.className='';ver.textContent='';
+    $('#tScreen').classList.toggle('free',s.phase==='lobby'||s.phase==='podium');
     if(s.phase==='lobby'){
       over.classList.remove('hide');
       over.innerHTML=`<div class="lobby"><div class="qr">${qrSvg(url)}</div><div style="text-align:left">
