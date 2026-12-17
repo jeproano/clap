@@ -191,6 +191,9 @@ aside h3{font-size:18px;color:var(--dim);font-weight:500}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LOCAL=/[?&]local/.test(location.search);
+// categorías: iguales si solo cambian mayúsculas, acentos, signos o espacios
+const normCat=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9ñ]+/g,' ').trim();
+const sameCat=(list,v)=>{const n=normCat(v);return n?list.find(c=>normCat(c.name)===n):null};
 const PFX='clap-v1-';
 const VOTE_MS=15000, PICK_MS=10000, FIRST_PICK_MS=30000, CUT_MS=4500, SAVE_AT=3.5;
 const rnd=(n,abc='ABCDEFGHJKLMNPQRSTUVWXYZ')=>Array.from({length:n},()=>abc[Math.floor(Math.random()*abc.length)]).join('');
@@ -255,15 +258,15 @@ function startTv(){
   show('tv');
   let code=rnd(4);
   const S={phase:'lobby',cat:'',catBy:'',players:{},order:[],bag:[],last:null,turn:null,pickEnd:0,song:null,votes:{},voteEnd:0,
-    saved:null,avg:null,pts:0,cutEnd:0,skips:new Set(),catVotes:new Set(),pending:{},msg:'',podium:null,cats:[],catList:[],mode:'comp',nopes:new Set(),handoff:false,tried:0};
+    saved:null,avg:null,pts:0,cutEnd:0,skips:new Set(),catVotes:new Set(),pending:{},msg:'',podium:null,cats:[],catList:[],mode:'comp',nopes:new Set(),handoff:false,tried:0,catDup:{}};
   const LOUNGE=()=>S.mode==='lounge';
   const conns={}; // connId -> pid
   let net;
   const P=pid=>S.players[pid];
   const online=()=>Object.keys(S.players).filter(p=>S.players[p].online);
   const need=()=>Math.floor(online().length/2)+1;
-  function addCat(name,by){name=String(name||'').trim().replace(/\s+/g,' ').slice(0,40);if(!name)return;
-    if(!S.catList.some(c=>c.name.toLowerCase()===name.toLowerCase()))S.catList.push({name,by})}
+  function addCat(name,by){name=String(name||'').trim().replace(/\s+/g,' ').slice(0,40);if(!name)return true;
+    if(sameCat(S.catList,name))return false;S.catList.push({name,by});return true}
   const played=n=>S.cats.some(c=>c.toLowerCase()===n.toLowerCase());
   const byId=id=>Object.keys(S.players).find(p=>S.players[p].id===id);
 
@@ -403,12 +406,12 @@ function startTv(){
         if(S.phase!=='lobby'&&S.phase!=='podium'&&S.bag.length)S.bag.push(pid);
       }
       for(const k in conns)if(conns[k]===pid&&k!==cid)delete conns[k];
-      if(m.cat)addCat(m.cat,p.name);
+      if(m.cat){if(addCat(m.cat,p.name))delete S.catDup[pid];else S.catDup[pid]=String(m.cat).slice(0,40)}
       conns[cid]=pid;p.online=true;render();return;
     }
     const pid=conns[cid];if(!pid||!P(pid))return;
     const ph=S.phase;
-    if(m.t==='setcat'){addCat(m.name,P(pid).name);render()}
+    if(m.t==='setcat'){if(addCat(m.name,P(pid).name))delete S.catDup[pid];else S.catDup[pid]=String(m.name||'').slice(0,40);render()}
     else if(m.t==='start'&&(ph==='lobby'||ph==='podium'))startGame();
     else if(m.t==='pick'){
       const vid=String(m.vid||'');if(!/^[\w-]{11}$/.test(vid))return;
@@ -473,7 +476,7 @@ function startTv(){
   function sendAll(){
     const base=pub();
     for(const cid in conns){const pid=conns[cid],p=P(pid);if(!p)continue;
-      net.send(cid,{t:'state',s:base,me:{id:p.id,nope:S.nopes.has(pid),vote:S.votes[pid]||0,skip:S.skips.has(pid),cat:S.catVotes.has(pid),pending:S.pending[pid]||null}});
+      net.send(cid,{t:'state',s:base,me:{id:p.id,nope:S.nopes.has(pid),vote:S.votes[pid]||0,skip:S.skips.has(pid),cat:S.catVotes.has(pid),pending:S.pending[pid]||null,catDup:S.catDup[pid]||null}});
     }
   }
 
@@ -609,7 +612,9 @@ function startPhone(code,name,myCat){
       h+=`<div class="card"><h2>${ph==='lobby'?'¡Estás dentro!':'Nueva categoría'}</h2>
         <p class="muted">${ph==='lobby'?'Esperando a que empiece. Categorías propuestas:':'¿Qué sigue? Categorías propuestas:'}</p>
         <div>${st.catList.map(c=>`<span class="chip" style="${c.name===st.cat?'background:var(--yel);color:#120d1f;border-color:var(--yel)':''}${c.played?';text-decoration:line-through;opacity:.5':''}">${esc(c.name)}</span>`).join('')}</div>
-        <form id="pCatForm" class="row" style="margin-top:10px"><input id="pCatIn" maxlength="40" placeholder="Proponer otra"><button style="flex:0 0 auto">Agregar</button></form>
+        ${me.catDup?`<p class="status" style="color:var(--yel)">«${esc(me.catDup)}» ya la había propuesto alguien. Propón otra distinta.</p>`:''}
+        <form id="pCatForm" class="row" style="margin-top:10px"><input id="pCatIn" maxlength="40" placeholder="Proponer otra" aria-describedby="pCatHint"><button id="pCatBtn" style="flex:0 0 auto">Agregar</button></form>
+        <p class="status" id="pCatHint" style="color:var(--yel)"></p>
         <p style="margin:14px 0 0">Sigue: <b>${st.cat?esc(st.cat):'una al azar'}</b></p>
         <button class="yel" id="pStart" style="width:100%;margin-top:12px" ${st.catList.length?'':'disabled'}>¡Empezar!</button>
         <p class="small muted" style="margin-top:12px">${st.players.length} en la sala: ${st.players.map(p=>esc(p.name)).join(', ')}</p></div>`;
@@ -642,7 +647,11 @@ function startPhone(code,name,myCat){
     main.innerHTML=h;
     const ni=$('#pCatIn');if(ni){ni.value=keep;if(foc)ni.focus()}
     main.querySelectorAll('[data-star]').forEach(b=>b.onclick=()=>{send({t:'vote',stars:+b.dataset.star})});
-    const cf=$('#pCatForm');if(cf)cf.onsubmit=e=>{e.preventDefault();const v=$('#pCatIn').value.trim();if(v){send({t:'setcat',name:v});$('#pCatIn').value=''}};
+    const cf=$('#pCatForm');
+    if(cf){const ci=$('#pCatIn'),cb=$('#pCatBtn'),hint=$('#pCatHint');
+      const chk=()=>{const d=sameCat(st.catList,ci.value);hint.textContent=d?`«${d.name}» ya está en la lista. No se puede repetir.`:'';cb.disabled=!!d;return !d};
+      ci.oninput=chk;chk();
+      cf.onsubmit=e=>{e.preventDefault();const v=ci.value.trim();if(v&&chk()){send({t:'setcat',name:v});ci.value='';chk()}}}
     const sb=$('#pStart');if(sb)sb.onclick=()=>send({t:'start'});
 
     // tarjeta para elegir
